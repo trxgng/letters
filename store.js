@@ -40,7 +40,10 @@
       async personLink(i) { return (st.people.find(p => p.id === i) || {}).code || ""; },
       async personRename(i, n) { const p = st.people.find(x => x.id === i); if (p) p.name = n; save(); },
       async personRemove(i) { st.people = st.people.filter(p => p.id !== i || p.owner); for (const [k, d] of Object.entries(st.docs)) { if (d.by === i) delete st.docs[k]; else if (d.toIds) d.toIds = d.toIds.filter(x => x !== i); } save(); },
-      async personNewcode(i) { const p = st.people.find(x => x.id === i); if (!p) return ""; p.code = rid(); save(); return p.code; }
+      async personNewcode(i) { const p = st.people.find(x => x.id === i); if (!p) return ""; p.code = rid(); save(); return p.code; },
+      async markSeen(l) { const me = who(), d = st.docs["letters/" + l]; if (!me || !d || d.by === me.id || !(d.toIds || []).includes(me.id)) return;
+        st.seen = st.seen || []; if (!st.seen.some(x => x.letter === l && x.person_id === me.id)) { st.seen.push({letter: l, person_id: me.id, seen_at: new Date().toISOString()}); save(); } },
+      async seen() { const me = who(); return (st.seen || []).filter(x => { const d = st.docs["letters/" + x.letter]; return d && d.by === me.id && (d.toIds || []).includes(x.person_id); }); }
     };
   } else {
     const sb = supabase.createClient(C.supabaseUrl, C.supabaseKey, {auth: {persistSession: false, autoRefreshToken: false}});
@@ -65,12 +68,14 @@
       personLink: i => rpc("person_link", {i}),
       async personRename(i, n) { must(await rpc("person_rename", {i, n})); },
       async personRemove(i) { must(await rpc("person_remove", {i})); },
-      personNewcode: i => rpc("person_newcode", {i})
+      personNewcode: i => rpc("person_newcode", {i}),
+      markSeen: l => rpc("seen_mark", {l}),
+      seen: () => rpc("seen_get")
     };
   }
 
   /* reload by itself when a newer version of the site is uploaded (bump version.txt and the ?v= in index.html together) */
-  const VER = "14";
+  const VER = "15";
   setInterval(async () => { if (document.hidden || demo) return; try { const v = (await (await fetch("version.txt?" + Date.now(), {cache: "no-store"})).text()).trim();
     if (v && v !== VER && !document.querySelector("#ed.show,#letter.show,.crop,.confirm:not([hidden])") && !(document.getElementById("replytext") || {}).value) location.reload(); } catch (e) {} }, 120000);
 
@@ -119,6 +124,8 @@
     addReply: (l, b) => B.addReply(l, b),
     replies: l => B.replies(l),
     delReply: id => B.delReply(id),
+    markSeen: l => B.markSeen(l),
+    seen: () => B.seen(),
     putAsset: (id, blob) => (guard(), B.upload(blob, id)),
     async addPerson(n) { const c = await B.personAdd(n); await refresh().catch(() => {}); return c ? linkFor(c) : ""; },
     async personLink(id) { const c = await B.personLink(id); return c ? linkFor(c) : ""; },

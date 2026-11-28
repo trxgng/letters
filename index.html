@@ -171,7 +171,7 @@ svg.f{width:100%;height:100%;display:block;overflow:visible}
 .lock{display:grid;justify-items:center;gap:4px;text-align:center;color:var(--olive)}
 .lock b{font:400 clamp(30px,5vw,40px)/1.1 var(--hand),cursive}.lock small{font-weight:700;color:var(--muted)}
 .obj.shake{animation:shake .45s}@keyframes shake{25%{transform:translateX(-6px) rotate(-1deg)}75%{transform:translateX(6px) rotate(1deg)}}
-.ownernote{font-size:13px;font-weight:700;color:var(--muted);text-align:center;margin:-8px 0 0}
+.ownernote{font-size:13px;font-weight:700;color:var(--muted);text-align:center;margin:-8px 0 0}.seenline{margin-top:6px}
 .reply{margin-top:34px;padding-top:22px;border-top:1.5px dashed #ddd3c3}
 .reply h3{font:400 34px/1 var(--hand),cursive;margin:0 0 6px;color:var(--acc)}
 .reply p{font-size:14px;color:#7a7264;margin:0 0 10px}
@@ -379,6 +379,7 @@ textarea{min-height:180px;resize:vertical}
     <div class="hint" id="hint">Tap to open</div>
     <div class="lock" id="lock" hidden><b id="lockt"></b><small id="locks"></small></div>
     <p class="ownernote" id="ownernote" hidden></p>
+    <p class="ownernote seenline" id="seenline" hidden></p>
   </div>
 </main>
 
@@ -528,9 +529,9 @@ textarea{min-height:180px;resize:vertical}
   <div class="seg"><button type="submit" id="s-go" style="background:var(--olive);color:#fff;border-color:var(--olive);flex:1">Open my letters</button></div></form>
 </div></div>
 
-<script src="config.js?v=14"></script>
-<script src="supabase.js?v=14"></script>
-<script src="store.js?v=14"></script>
+<script src="config.js?v=15"></script>
+<script src="supabase.js?v=15"></script>
+<script src="store.js?v=15"></script>
 <script>
 {
   const SHARE = "https://claude.ai/artifact/V4oeoq1pHzgP7dwZn9eGQB";
@@ -643,6 +644,8 @@ textarea{min-height:180px;resize:vertical}
         const st = document.createElement("span"); st.className = "estamp"; const to = document.createElement("b"); to.className = "eto"; to.textContent = L.to ? "To " + L.to : ""; f.append(st, to); m.append(f); }
       const t = document.createElement("div"); const b = document.createElement("b"); b.textContent = !mine(L) ? "From " + (STORE.nameOf(L.by) || L.from || "a friend") : L.to ? "To " + L.to : "Untitled";
       const s = document.createElement("small"); s.textContent = (L.look === "postcard" ? "Postcard" : "Letter") + (L.date ? " · " + L.date : "");
+      if (seenOk && mine(L) && L.toIds.length) { const n = L.toIds.filter(p => seenBy[id] && seenBy[id][p]).length; const c = document.createElement("span"); c.className = "rc";
+        c.textContent = " · " + (!n ? "Not seen yet" : n === L.toIds.length ? "Seen ✓" : "Seen by " + n + " of " + L.toIds.length); s.append(c); }
       if (canEdit && rc[id]) { const c = document.createElement("span"); c.className = "rc"; c.textContent = " · " + rc[id] + (rc[id] === 1 ? " reply" : " replies"); s.append(c); }
       t.append(b, s); a.append(m, t); g.append(a);
     }
@@ -692,7 +695,7 @@ textarea{min-height:180px;resize:vertical}
     const who = L.from || "the sender";
     $("replyhelp").textContent = mine(L) ? "Replies to your letter show up here. You can answer too." : "Type your reply and press Send. It goes straight to " + who + ".";
     $("replytext").hidden = !canEdit; $("replysend").hidden = !canEdit;
-    loadReplies();
+    loadReplies(); showSeen(); loadSeen().then(showSeen);
     $("stkbtn").hidden = !mine(L) || !db; renderStickers();
     applyBg();
   };
@@ -718,7 +721,7 @@ textarea{min-height:180px;resize:vertical}
       const flip = then => { o.classList.remove("flipping"); void o.offsetWidth; o.classList.add("flipping"); setTimeout(then, 350); setTimeout(() => o.classList.remove("flipping"), 720); };
       if (o.classList.contains("showfront")) { flip(() => { o.classList.remove("showfront"); $("hint").textContent = "Tap the envelope to open it"; }); return; } }
     if (locked(cur) && !mine(cur)) { o.classList.remove("shake"); void o.offsetWidth; o.classList.add("shake"); return; } o.classList.add("open"); $("hint").style.visibility = "hidden";
-    timer = setTimeout(() => { letter.classList.add("show"); letter.setAttribute("aria-hidden", "false"); $("again").focus({preventScroll: true}); }, o.id === "env" ? 1900 : 1500); };
+    timer = setTimeout(() => { if (cur && !mine(cur) && canEdit) STORE.markSeen(curId).catch(() => {}); letter.classList.add("show"); letter.setAttribute("aria-hidden", "false"); $("again").focus({preventScroll: true}); }, o.id === "env" ? 1900 : 1500); };
   const closeLetter = quick => { clearTimeout(timer); if (document.body.classList.contains("stkedit")) { document.body.classList.remove("stkedit"); $("sbar").hidden = true; } letter.classList.remove("show"); letter.setAttribute("aria-hidden", "true");
     const reset = () => { $("env").classList.remove("open", "flipping"); $("env").classList.add("showfront"); if (cur && cur.look !== "postcard") $("hint").textContent = "Tap to turn the envelope over"; $("card").classList.remove("open"); $("hint").style.visibility = ""; };
     if (quick === true) reset(); else setTimeout(() => { reset(); (cur && cur.look === "postcard" ? $("card") : $("env")).focus(); }, 400); };
@@ -935,10 +938,19 @@ textarea{min-height:180px;resize:vertical}
       const id = curId; letters.delete(id); dirty = false; toggleEd(false); location.hash = "";
       if (db) try { await db.doc("letters/" + id).delete(); } catch (err) { toast("Couldn't delete. Please try again."); } }); });
 
-  let rc = {}, rcBusy = false;
+  let rc = {}, rcBusy = false, seenBy = {}, seenOk = false;
+  async function loadSeen() { let rows = []; try { rows = await STORE.seen() || []; } catch (e) { return false; } const was = seenOk; seenOk = true;
+    const m = {}; for (const r of rows) (m[r.letter] = m[r.letter] || {})[r.person_id] = r.seen_at;
+    if (was && JSON.stringify(m) === JSON.stringify(seenBy)) return false; seenBy = m; return true; }
+  function showSeen() { const el = $("seenline"), L = cur; if (!el) return;
+    if (!seenOk || !L || !mine(L) || !L.toIds.length) { el.hidden = true; return; }
+    const got = seenBy[curId] || {}, nm = p => STORE.nameOf(p) || "a friend";
+    const yes = L.toIds.filter(p => got[p]).map(p => nm(p) + " (" + when(got[p]) + ")"), no = L.toIds.filter(p => !got[p]).map(nm);
+    el.textContent = (yes.length ? "Seen by " + yes.join(", ") + "." : "") + (yes.length && no.length ? " " : "") + (no.length ? "Not seen yet: " + no.join(", ") + "." : "");
+    el.hidden = false; }
   async function loadCounts() { if (!canEdit || rcBusy) return; rcBusy = true;
-    try { const rs = await STORE.replies(); const n = {}; for (const r of rs) n[r.letter] = (n[r.letter] || 0) + 1;
-      if (JSON.stringify(n) !== JSON.stringify(rc)) { rc = n; if (!curId) renderHome(); } } catch (e) {}
+    try { const rs = await STORE.replies(); const n = {}; for (const r of rs) n[r.letter] = (n[r.letter] || 0) + 1; const ch = await loadSeen();
+      if (JSON.stringify(n) !== JSON.stringify(rc) || ch) { rc = n; if (!curId) renderHome(); else showSeen(); } } catch (e) {}
     setTimeout(() => { rcBusy = false; }, 15000); }
   const when = t => { try { return new Date(t).toLocaleString("en-GB", {day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"}); } catch (e) { return ""; } };
   async function loadReplies() { const box = $("rlist"), id = curId; if (!box) return;
@@ -1052,6 +1064,6 @@ textarea{min-height:180px;resize:vertical}
   boot().catch(() => { live = true; renderHome(); });
 }
 </script>
-<script src="import.js?v=14"></script>
+<script src="import.js?v=15"></script>
 </body>
 </html>
