@@ -394,7 +394,7 @@ textarea{min-height:180px;resize:vertical}
       <div class="body" id="body"></div>
       <a class="song" id="song" target="_blank" rel="noopener" hidden>
         <span class="play"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#000" d="M7 4l13 8-13 8z"/></svg></span>
-        <span><b id="songt"></b><small id="songa"></small><small>Listen on Spotify</small></span>
+        <span><b id="songt"></b><small id="songa"></small><small id="songhow">Listen on Spotify</small></span>
       </a>
       <div class="sign"><span id="closing"></span><b id="from"></b></div>
       <section class="reply" id="reply">
@@ -477,7 +477,10 @@ textarea{min-height:180px;resize:vertical}
     <label class="up">Choose background picture<input type="file" accept="image/*" id="i-bg"></label>
   </fieldset>
   <fieldset><legend>Song</legend>
-    <label>Spotify link<input type="url" id="i-songurl" placeholder="https://open.spotify.com/track/..."></label>
+    <p class="fontname" id="songfilenote"></p>
+    <label class="up" id="songfilelbl">Add a song file (MP3 or M4A). It plays by itself when the letter is opened<input type="file" accept="audio/*,.mp3,.m4a,.aac,.wav" id="i-songfile"></label>
+    <button type="button" class="up" id="songfiledel" hidden style="margin:0 0 10px;background:#fff">Remove song file</button>
+    <label>Spotify link (optional)<input type="url" id="i-songurl" placeholder="https://open.spotify.com/track/..."></label>
     <div class="row"><label>Song name<input type="text" id="i-songt" maxlength="80"></label><label>Artist<input type="text" id="i-songa" maxlength="80"></label></div>
   </fieldset>
   <fieldset><legend>Envelope drawing (all letters)</legend>
@@ -529,13 +532,13 @@ textarea{min-height:180px;resize:vertical}
   <div class="seg"><button type="submit" id="s-go" style="background:var(--olive);color:#fff;border-color:var(--olive);flex:1">Open my letters</button></div></form>
 </div></div>
 
-<script src="config.js?v=15"></script>
-<script src="supabase.js?v=15"></script>
-<script src="store.js?v=15"></script>
+<script src="config.js?v=16"></script>
+<script src="supabase.js?v=16"></script>
+<script src="store.js?v=16"></script>
 <script>
 {
   const SHARE = "https://claude.ai/artifact/V4oeoq1pHzgP7dwZn9eGQB";
-  const BLANK = {to: "", from: "", greeting: "Dear friend,", date: "", body: "", closing: "With love,", look: "envelope", pal: "pearl", cover: "", cover2: "", bg: "", pics: [], songUrl: "", songTitle: "", songArtist: "", openOn: "", replyUrl: "", design: "swans", coverArt: "lilies", stickers: [], by: "", toIds: []};
+  const BLANK = {to: "", from: "", greeting: "Dear friend,", date: "", body: "", closing: "With love,", look: "envelope", pal: "pearl", cover: "", cover2: "", bg: "", pics: [], songUrl: "", songFile: "", songTitle: "", songArtist: "", openOn: "", replyUrl: "", design: "swans", coverArt: "lilies", stickers: [], by: "", toIds: []};
   const SAMPLE = {...BLANK, to: "Linh", from: "Trà Giang", greeting: "Linh thân mến,", date: "26 November 2026",
     body: "I wanted to write you something a little more special than a text, so here is a real letter, just for you.\n\nThank you for always being there, for the late night talks and the silly jokes only we understand.\n\nLet's get together soon. Coffee is on me!"};
   const $ = id => document.getElementById(id);
@@ -553,7 +556,7 @@ textarea{min-height:180px;resize:vertical}
   const locked = L => !!L && /^\d{4}-\d{2}-\d{2}$/.test(L.openOn) && today() < L.openOn;
   const okSong = u => /^https:\/\/(open\.spotify\.com|spotify\.link)\//.test(u || "");
   const clean = v => { const o = {...BLANK}; for (const k in BLANK) if (k in v) o[k] = v[k];
-    for (const k of ["to","from","greeting","date","body","closing","look","pal","cover","cover2","bg","songUrl","songTitle","songArtist","openOn","replyUrl","design","coverArt","by"]) o[k] = typeof o[k] === "string" ? o[k] : "";
+    for (const k of ["to","from","greeting","date","body","closing","look","pal","cover","cover2","bg","songUrl","songFile","songTitle","songArtist","openOn","replyUrl","design","coverArt","by"]) o[k] = typeof o[k] === "string" ? o[k] : "";
     const KS = ["flower","leaf","daisy","heart","star","bow","tape","swans"], num = (x, a, b, d) => { x = +x; return isFinite(x) ? Math.min(b, Math.max(a, x)) : d; };
     o.stickers = Array.isArray(v.stickers) ? v.stickers.filter(t => t && (KS.includes(t.k) || (t.k === "img" && typeof t.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(t.id)))).slice(0, 40).map(t => ({k: t.k, ...(t.k === "img" ? {id: t.id} : {}), x: num(t.x, 0, 100, 50), y: num(t.y, 0, 100, 50), w: num(t.w, 4, 70, 14), r: num(t.r, -180, 180, 0)})) : [];
     o.toIds = Array.isArray(v.toIds) ? v.toIds.filter(x => typeof x === "string").slice(0, 200) : [];
@@ -633,11 +636,18 @@ textarea{min-height:180px;resize:vertical}
     for (const t of root.querySelectorAll(".pmd")) t.textContent = shortDate(L);
     for (const t of root.querySelectorAll(".scrib")) t.textContent = L.to || "for you"; };
   const envSvg = '<div class="penv"></div><svg class="f" viewBox="0 0 155 100" preserveAspectRatio="none" aria-hidden="true"><g filter="url(#paper)"><path class="fa" d="M0,0 L72,52 L0,100Z"/><path class="fa" d="M155,0 L83,52 L155,100Z"/><path class="fb" d="M0,100 L72,49 Q77.5,45 83,49 L155,100Z"/><path class="fb" d="M0,0 L155,0 L84,63 Q77.5,69 71,63Z"/></g><path class="glue" d="M3,1 L72,62 Q77.5,67 83,62 L152,1"/><path class="fl" d="M0,0 L71,63 Q77.5,69 84,63 L155,0"/></svg><svg class="swan" viewBox="0 0 110 40" style="position:absolute;left:31%;top:8%;width:38%;height:auto" aria-hidden="true"><use href="#swans"/></svg><img class="mimg" alt="" style="position:absolute;left:28%;top:5%;width:44%;height:42%"><div class="deco"></div>';
+  /* song file: plays when a letter is tapped (the tap lets phones start sound) */
+  const music = new Audio(); music.loop = true; music.preload = "none";
+  const startSong = L => { if (!L || !L.songFile || (locked(L) && !mine(L))) return; const src = blob(L.songFile); if (!src) return;
+    if (music.src !== src) music.src = src; if (music.paused) music.play().catch(() => {}); };
+  const songCard = () => { const L = cur; if (!L || !L.songFile) { $("songhow").textContent = "Listen on Spotify"; const ic = $("song").querySelector(".play path"); if (ic) ic.setAttribute("d", "M7 4l13 8-13 8z"); return; } $("songhow").textContent = music.paused ? "Tap to play" : "Playing · tap to pause";
+    const ic = $("song").querySelector(".play path"); if (ic) ic.setAttribute("d", music.paused ? "M7 4l13 8-13 8z" : "M6 4h4v16H6zM14 4h4v16h-4z"); };
+  music.addEventListener("play", songCard); music.addEventListener("pause", songCard);
   const renderHome = () => {
     const g = $("grid"); g.textContent = "";
     const list = [...letters.entries()].sort((a, b) => b[1].updated - a[1].updated);
     for (const [id, L] of list) {
-      const a = document.createElement("a"); a.className = "item"; a.href = "#" + id; a.dataset.pal = L.pal; a.dataset.design = L.design;
+      const a = document.createElement("a"); a.className = "item"; a.href = "#" + id; a.addEventListener("click", () => startSong(L)); a.dataset.pal = L.pal; a.dataset.design = L.design;
       const m = document.createElement("div"); m.className = "mini " + (L.look === "postcard" ? "p" : "e");
       if (L.look === "postcard") { const ph = document.createElement("div"); ph.className = "ph"; if (L.cover) ph.append(img(L.cover)); else ph.dataset.art = L.coverArt; m.append(ph); }
       else { const f = document.createElement("div"); f.className = "efront" + (L.cover2 ? "" : " plain"); if (L.cover2) f.style.setProperty("--cov2", 'url("' + blob(L.cover2) + '")');
@@ -679,8 +689,9 @@ textarea{min-height:180px;resize:vertical}
     L.body.split(/\n\s*\n/).filter(x => x.trim()).forEach(t => { const p = document.createElement("p"); p.textContent = t.trim(); b.append(p); });
     const pics = $("pics"); pics.textContent = ""; L.pics.forEach(id => { const f = document.createElement("div"); f.className = "pol"; f.append(img(id)); pics.append(f); });
     pics.hidden = !L.pics.length;
-    const s = $("song"), show = okSong(L.songUrl); s.hidden = !show;
-    if (show) { s.href = L.songUrl; $("songt").textContent = L.songTitle || "A song for you"; $("songa").textContent = L.songArtist; $("songa").hidden = !L.songArtist; }
+    const s = $("song"), show = !!L.songFile || okSong(L.songUrl); s.hidden = !show;
+    if (L.songFile) s.removeAttribute("href"); else if (show) s.href = L.songUrl; songCard();
+    if (show) { $("songt").textContent = L.songTitle || "A song for you"; $("songa").textContent = L.songArtist; $("songa").hidden = !L.songArtist; }
     $("closing").textContent = L.closing; $("from").textContent = L.from;
     $("ownertools").hidden = !mine(L);
     $("backlink").hidden = !canEdit && !(BAKED && BAKED.letters) ;
@@ -711,12 +722,12 @@ textarea{min-height:180px;resize:vertical}
     } else showHome();
     scrollTo(0, 0);
   };
-  const showHome = () => { curId = ""; cur = null; toggleEd(false); delete document.documentElement.dataset.pal; delete document.documentElement.dataset.design; $("one").hidden = true; $("home").hidden = false; renderHome(); };
+  const showHome = () => { music.pause(); curId = ""; cur = null; toggleEd(false); delete document.documentElement.dataset.pal; delete document.documentElement.dataset.design; $("one").hidden = true; $("home").hidden = false; renderHome(); };
   addEventListener("hashchange", route);
 
   /* open / close */
   const letter = $("letter"); let timer;
-  const open = e => { const o = e.currentTarget; if (o.classList.contains("open")) return;
+  const open = e => { const o = e.currentTarget; startSong(cur); if (o.classList.contains("open")) return;
     if (o.id === "env") { if (o.classList.contains("flipping")) return;
       const flip = then => { o.classList.remove("flipping"); void o.offsetWidth; o.classList.add("flipping"); setTimeout(then, 350); setTimeout(() => o.classList.remove("flipping"), 720); };
       if (o.classList.contains("showfront")) { flip(() => { o.classList.remove("showfront"); $("hint").textContent = "Tap the envelope to open it"; }); return; } }
@@ -752,7 +763,7 @@ textarea{min-height:180px;resize:vertical}
     for (const p of ps) { const l = document.createElement("label"); const c = document.createElement("input"); c.type = "checkbox"; c.checked = cur.toIds.includes(p.id);
       c.onchange = () => { cur.toIds = c.checked ? [...new Set([...cur.toIds, p.id])] : cur.toIds.filter(x => x !== p.id); markDirty(); };
       l.append(c, document.createTextNode(" " + p.name)); box.append(l); } };
-  const thumbs = () => {
+  const thumbs = () => { songFileUi();
     const mk = (id, onDel) => { const d = document.createElement("div"); d.className = "th"; const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Remove photo"); x.onclick = onDel; d.append(img(id), x); return d; };
     $("adjust").hidden = !cur.cover; $("adjust2").hidden = !cur.cover2;
     const pc = cur.look === "postcard";
@@ -791,6 +802,13 @@ textarea{min-height:180px;resize:vertical}
   $("i-cover").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
     const url = URL.createObjectURL(f); openCropper(url, () => URL.revokeObjectURL(url), true); });
   $("adjust").addEventListener("click", () => { if (cur && cur.cover) openCropper(blob(cur.cover)); });
+  const songFileUi = () => { const has = !!(cur && cur.songFile); $("songfilenote").textContent = has ? "♪ Song file added. It plays when the letter is opened." : ""; $("songfiledel").hidden = !has; };
+  $("i-songfile").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (!f || !cur) return;
+    if (f.size > 15e6) { status("That song file is too big. Please use one under 15 MB."); return; }
+    try { status("Uploading song…"); const r = await assets.upload(f); cur.songFile = r.id; if (!cur.songTitle) { cur.songTitle = f.name.replace(/\.[^.]+$/, "").slice(0, 80); $("i-songt").value = cur.songTitle; }
+      music.pause(); songFileUi(); renderOne(); markDirty(); status("Song added. Press Save."); } catch (err) { status("Couldn't upload that song. Try an MP3 or M4A file."); } });
+  $("songfiledel").addEventListener("click", () => { if (!cur) return; cur.songFile = ""; music.pause(); songFileUi(); renderOne(); markDirty(); });
+  $("song").addEventListener("click", e => { if (!cur || !cur.songFile) return; e.preventDefault(); if (music.paused) { const src = blob(cur.songFile); if (music.src !== src) music.src = src; music.play().catch(() => {}); } else music.pause(); });
   $("i-cover2").addEventListener("change", async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
     const url = URL.createObjectURL(f); openCropper(url, () => URL.revokeObjectURL(url), false, "cover2"); });
   $("adjust2").addEventListener("click", () => { if (cur && cur.cover2) openCropper(blob(cur.cover2), null, false, "cover2"); });
@@ -1064,6 +1082,6 @@ textarea{min-height:180px;resize:vertical}
   boot().catch(() => { live = true; renderHome(); });
 }
 </script>
-<script src="import.js?v=15"></script>
+<script src="import.js?v=16"></script>
 </body>
 </html>
